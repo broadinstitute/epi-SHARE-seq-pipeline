@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.11.31"
+__generated_with = "0.12.0"
 app = marimo.App(width="medium")
 
 
@@ -23,19 +23,12 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def imports():
-    from dask.diagnostics import ProgressBar
     from pathlib import Path
 
-    import io
     import os
     import json
     import logging
-    import rapidgzip
-    import dask.dataframe as dd
-    import numpy as np
-    import pandas as pd
-    import pyarrow as pa
-
+    import snapatac2 as snap
     # Initialize logger.
     logger = logging.getLogger(__name__)
     # Configure logging with a timestamp
@@ -48,25 +41,7 @@ def imports():
     )
 
     os.environ["SSL_CERT_FILE"] = "/Users/emattei/GitHub/epi-SHARE-seq-pipeline/.venv/lib/python3.10/site-packages/certifi/cacert.pem"
-
-    # Enable the progress bar
-    pbar = ProgressBar()
-    pbar.register()
-    return (
-        Path,
-        ProgressBar,
-        dd,
-        io,
-        json,
-        logger,
-        logging,
-        np,
-        os,
-        pa,
-        pbar,
-        pd,
-        rapidgzip,
-    )
+    return Path, json, logger, logging, os, snap
 
 
 @app.cell(hide_code=True)
@@ -113,12 +88,34 @@ def fragment_form_input(fragment_file_form, mo):
 
 @app.cell
 def _():
-    path = "src\\python\\qc_atac\\data\\IGVFDS4145LQGK.fragments.tsv.bgz"
-    return (path,)
+    path = "./IGVFDS4145LQGK.fragments.tsv.gz"
+    chrom_size = "./data/chrom"
+    chrom_dict = {}
+    with open(chrom_size) as _f:
+        chrom_dict = {
+            _key: int(_value)
+            for _key, _value in (_line.strip().split("\t") for _line in _f)
+        }
+    chrom_dict
+    return chrom_dict, chrom_size, path
 
 
 @app.cell
-def _(io, path, rapidgzip):
+def _(chrom_dict, path, snap):
+    data = snap.pp.import_fragments(
+        fragment_file=path,
+        chrom_sizes=chrom_dict,
+        min_num_fragments=200,
+        sorted_by_barcode=False,
+        shift_left=-4,
+        shift_right=4,
+    )
+    return (data,)
+
+
+@app.cell
+def _(io, mo, path, rapidgzip):
+    mo.stop(True)
     bc_count = set()
     region_count = set()
     fragment_count = 0
@@ -134,49 +131,6 @@ def _(io, path, rapidgzip):
     len(region_count)
     fragment_count
     return bc_count, col, f, fh, fragment_count, line, region_count
-
-
-@app.cell
-def dask_ingestion(dd, np, path):
-    blocksize = 64 * 1024 * 1024  # 64 MB block size
-
-    temp_dask_df = dd.read_csv(path,
-                               sep="\t",
-                               names=["chr", "start", "end", "barcode", "supporting_reads"],
-                               dtype={"chr": "category",
-                                      "start": np.uint32,
-                                      "end": np.uint32,
-                                      "barcode": "string",
-                                      "supporting_reads": np.uint16,
-                                     },
-                               compression="gzip"
-                              )
-    return blocksize, temp_dask_df
-
-
-@app.cell
-def _(temp_dask_df):
-    print(type(temp_dask_df))  # Should print <class 'dask.dataframe.core.DataFrame'>
-         # Should print <class 'dask.dataframe.core.DataFrame'>
-    return
-
-
-@app.cell
-def _(temp_dask_df):
-    import zarr
-    temp_dask_df.to_dask_array(lengths=True).to_zarr("src\\python\\qc_atac\\data\\IGVFDS4145LQGK",
-                        write_empty_chunks=False,
-                            mode="w",
-                           )
-
-    final_path = "src\python\qc_atac\data\IGVFDS4145LQGK"
-    return final_path, zarr
-
-
-@app.cell
-def _(dd, final_path):
-    ddf = dd.read_zarr(final_path)
-    return (ddf,)
 
 
 @app.cell
